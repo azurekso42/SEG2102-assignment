@@ -1,0 +1,13 @@
+label,mode,table,users,queries_per_user,prewarm,updates,invalidation,read_only_users,wall_ms,spans_written,spans_refused,spans_loaded,bytes_written,bytes_read,corrupt,redis_mem_delta_bytes
+synthetic1m-1100,original,synthetic1m,1,50,0,0,interval,0,1634,0,0,0,0,0,0,0
+synthetic1m-1100,shared,synthetic1m,1,50,0,0,interval,0,1669,141,0,0,1283722,0,0,1423080
+synthetic1m-1200,original,synthetic1m,1,50,0,0,interval,0,1527,0,0,0,0,0,0,0
+synthetic1m-1200,shared,synthetic1m,1,50,0,0,interval,0,1603,117,0,0,1249306,0,0,1345864
+synthetic16m-1100,original,synthetic16m,1,50,0,0,interval,0,1727,0,0,0,0,0,0,0
+synthetic16m-1100,shared,synthetic16m,1,50,0,0,interval,0,1728,132,0,0,1281984,0,0,1419752
+synthetic16m-1200,original,synthetic16m,1,50,0,0,interval,0,1662,0,0,0,0,0,0,0
+synthetic16m-1200,shared,synthetic16m,1,50,0,0,interval,0,1659,107,0,0,1407214,0,0,1504344
+synthetic64m-1100,original,synthetic64m,1,50,0,0,interval,0,1981,0,0,0,0,0,0,0
+synthetic64m-1100,shared,synthetic64m,1,50,0,0,interval,0,2151,152,0,0,1287304,0,0,1429160
+synthetic64m-1200,original,synthetic64m,1,50,0,0,interval,0,1736,0,0,0,0,0,0,0
+synthetic64m-1200,shared,synthetic64m,1,50,0,0,interval,0,1744,114,0,0,1180748,0,0,1275752

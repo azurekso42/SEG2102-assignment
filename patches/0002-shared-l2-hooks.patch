@@ -1,0 +1,276 @@
+diff --git a/pom.xml b/pom.xml
+index a050a8e..d620fc4 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -101,9 +101,27 @@
+             <artifactId>univocity-parsers</artifactId>
+             <version>2.9.1</version>
+         </dependency>
++        <dependency>
++            <groupId>redis.clients</groupId>
++            <artifactId>jedis</artifactId>
++            <version>5.1.5</version>
++        </dependency>
+     </dependencies>
+     <build>
+         <plugins>
++            <plugin>
++                <groupId>org.codehaus.mojo</groupId>
++                <artifactId>build-helper-maven-plugin</artifactId>
++                <version>3.6.0</version>
++                <executions>
++                    <execution>
++                        <id>seg2102-extension-src</id>
++                        <phase>generate-sources</phase>
++                        <goals><goal>add-source</goal></goals>
++                        <configuration><sources><source>${project.basedir}/../extension/src/main/java</source></sources></configuration>
++                    </execution>
++                </executions>
++            </plugin>
+             <plugin>
+                 <groupId>org.apache.maven.plugins</groupId>
+                 <artifactId>maven-compiler-plugin</artifactId>
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/AggregateTimeSeriesSpan.java b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/AggregateTimeSeriesSpan.java
+index db41d0c..874bdb9 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/AggregateTimeSeriesSpan.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/AggregateTimeSeriesSpan.java
+@@ -61,6 +61,17 @@ public class AggregateTimeSeriesSpan implements TimeSeriesSpan {
+         initialize(from, to, aggregateInterval, measure);
+     }
+ 
++    // SEG2102: rebuild a span read from the shared L2 store
++    public static AggregateTimeSeriesSpan restore(long from, long to, int measure, long aggregateInterval, int count, long[] aggregates) {
++        AggregateTimeSeriesSpan s = new AggregateTimeSeriesSpan(from, to, measure, aggregateInterval);
++        if (aggregates.length != s.aggregates.length) throw new IllegalArgumentException("aggregate array size mismatch");
++        s.aggregates = aggregates;
++        s.count = count;
++        return s;
++    }
++
++    public long[] getAggregatesArray() { return aggregates; }
++
+     protected void addAggregatedDataPoint(int i, AggregatedDataPoint aggregatedDataPoint) {
+         Stats stats = aggregatedDataPoint.getStats();
+         count += stats.getCount();
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/CacheManager.java b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/CacheManager.java
+index 08c0144..4f16230 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/CacheManager.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/CacheManager.java
+@@ -4,6 +4,7 @@ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ 
+ import gr.imsi.athenarc.visual.middleware.cache.query.Query;
++import seg2102.sharedcache.SecondLevelCache;
+ 
+ import java.util.*;
+ import java.util.stream.Collectors;
+@@ -16,17 +17,38 @@ public class CacheManager {
+ 
+     private final Map<Integer, IntervalTree<TimeSeriesSpan>> intervalTrees;
+ 
++    // SEG2102: optional shared second-level cache. null keeps the original single-user behaviour.
++    private final SecondLevelCache l2;
++    private final Set<String> loadedKeys = new HashSet<>();
++    private long queryEpoch = 0;
++    protected long prefetchedPoints = 0;
++
+     protected CacheManager(List<Integer> measures) {
++        this(measures, null);
++    }
++
++    protected CacheManager(List<Integer> measures, SecondLevelCache l2) {
+         this.measures = measures;
+         this.intervalTrees = new HashMap<>();
++        this.l2 = l2;
+         measures.forEach(m -> intervalTrees.put(m, new IntervalTree<>()));
+     }
+ 
+     protected void addToCache(List<TimeSeriesSpan> timeSeriesSpans) {
+-        timeSeriesSpans.forEach(timeSeriesSpan -> getIntervalTree(timeSeriesSpan.getMeasure()).insert(timeSeriesSpan));
++        if (l2 == null) {
++            timeSeriesSpans.forEach(timeSeriesSpan -> getIntervalTree(timeSeriesSpan.getMeasure()).insert(timeSeriesSpan));
++            return;
++        }
++        // A span made stale while it was being fetched is refused by L2 and evicted from L1 at the next sync.
++        for (TimeSeriesSpan s : timeSeriesSpans) {
++            getIntervalTree(s.getMeasure()).insert(s);
++            loadedKeys.add(SecondLevelCache.memberOf(s));
++        }
++        l2.put(timeSeriesSpans, queryEpoch);
+     }
+ 
+     protected Map<Integer, List<TimeSeriesSpan>> getFromCache(Query query, long pixelColumnInterval) {
++        if (l2 != null) syncWithSecondLevel(query);
+         // For each query measure, get the corresponding interval tree. From it retrieve the overlapping spans.
+         return query.getMeasures().stream().collect(Collectors.toMap(
+                 // Key: Measure
+@@ -41,6 +63,38 @@ public class CacheManager {
+         ));
+     }
+ 
++    // SEG2102: apply invalidations seen in L2 to L1, then pull spans other users cached for this query range.
++    private void syncWithSecondLevel(Query query) {
++        SecondLevelCache.SyncResult sync = l2.sync();
++        queryEpoch = sync.epoch;
++        for (SecondLevelCache.Invalidation inv : sync.newInvalidations) {
++            IntervalTree<TimeSeriesSpan> tree = getIntervalTree(inv.measure);
++            if (tree == null) continue;
++            List<TimeSeriesSpan> victims = new ArrayList<>();
++            tree.iterator().forEachRemaining(s -> { if (s.getFrom() < inv.to && s.getTo() > inv.from) victims.add(s); });
++            for (TimeSeriesSpan v : victims) {
++                tree.delete(v);
++                loadedKeys.remove(SecondLevelCache.memberOf(v));
++            }
++        }
++        for (int m : query.getMeasures()) {
++            for (TimeSeriesSpan s : l2.fetchOverlapping(m, query.getFrom(), query.getTo(), loadedKeys)) {
++                getIntervalTree(m).insert(s);
++                loadedKeys.add(SecondLevelCache.memberOf(s));
++            }
++        }
++    }
++
++    // SEG2102: L1 footprint (upstream MinMaxCache.calculateDeepMemorySize returned 0 at this commit)
++    protected long l1MemoryBytes() {
++        long total = 0;
++        for (IntervalTree<TimeSeriesSpan> tree : intervalTrees.values()) {
++            Iterator<TimeSeriesSpan> it = tree.iterator();
++            while (it.hasNext()) total += it.next().calculateDeepMemorySize();
++        }
++        return total;
++    }
++
+     protected IntervalTree<TimeSeriesSpan> getIntervalTree(int measure) {
+         return intervalTrees.get(measures.indexOf(measure));
+     }
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/DataProcessor.java b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/DataProcessor.java
+index 9df4810..4b94721 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/DataProcessor.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/DataProcessor.java
+@@ -21,6 +21,7 @@ public class DataProcessor {
+     private final AbstractDataset dataset;
+     private final DataSource dataSource;
+     private final int dataReductionRatio;
++    private static final boolean GAP_RAW_FIX = Boolean.getBoolean("mmc.gapRawFix");
+ 
+     private final QueryExecutor queryExecutor;
+ 
+@@ -146,7 +147,8 @@ public class DataProcessor {
+                 long intervalFrom = largestInterval.getFrom();
+                 long intervalTo = largestInterval.getTo();
+                 int noOfGroups = viewPort.getWidth() * aggFactor;
+-                long aggInterval = (intervalTo - intervalFrom) / noOfGroups;
++                // SEG2102: a gap is only part of the view, so judge it by the interval it would be fetched at
++                long aggInterval = (GAP_RAW_FIX ? to - from : intervalTo - intervalFrom) / noOfGroups;
+ 
+                 if (aggInterval < dataReductionRatio * rawAggregateInterval) {
+                     fetchRaw = true;
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCache.java b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCache.java
+index 7ec38a9..f70c53d 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCache.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCache.java
+@@ -18,9 +18,14 @@ public class MinMaxCache {
+     private final DataProcessor dataProcessor;
+ 
+     protected MinMaxCache(QueryExecutor dataQueryExecutor, AbstractDataset dataset, double prefetchingFactor, int aggFactor, int dataReductionRatio) {
++        this(dataQueryExecutor, dataset, prefetchingFactor, aggFactor, dataReductionRatio, null);
++    }
++
++    // SEG2102: l2 == null reproduces the original cache exactly
++    protected MinMaxCache(QueryExecutor dataQueryExecutor, AbstractDataset dataset, double prefetchingFactor, int aggFactor, int dataReductionRatio, seg2102.sharedcache.SecondLevelCache l2) {
+         // Constructor logic for MinMaxCache
+         cacheQueryExecutor = new CacheQueryExecutor(dataset, aggFactor);
+-        cacheManager = new CacheManager(dataset.getMeasures());
++        cacheManager = new CacheManager(dataset.getMeasures(), l2);
+         dataProcessor = new DataProcessor(dataQueryExecutor, dataset, dataReductionRatio);
+         prefetchManager = new PrefetchManager(dataset, prefetchingFactor, cacheManager, dataProcessor);
+     }
+@@ -29,8 +34,11 @@ public class MinMaxCache {
+         return cacheQueryExecutor.executeQuery(query, cacheManager, dataProcessor, prefetchManager);
+     }
+ 
++    // SEG2102: points fetched from the database by prefetching, which QueryResults.getIoCount leaves out
++    public long getPrefetchedPoints() { return cacheManager.prefetchedPoints; }
++
+     public long calculateDeepMemorySize() {
+-        return 0;
++        return cacheManager.l1MemoryBytes();
+     }
+ }
+ 
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCacheBuilder.java b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCacheBuilder.java
+index 8ca6676..5d06d14 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCacheBuilder.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/MinMaxCacheBuilder.java
+@@ -13,6 +13,12 @@ public class MinMaxCacheBuilder {
+     private double prefetchingFactor = 0.5;
+     private int aggFactor = 4;
+     private int dataReductionRatio = 4;
++    private seg2102.sharedcache.SecondLevelCache secondLevelCache; // SEG2102
++
++    public MinMaxCacheBuilder setSecondLevelCache(seg2102.sharedcache.SecondLevelCache l2) {
++        this.secondLevelCache = l2;
++        return this;
++    }
+ 
+     public MinMaxCacheBuilder setDatasourceConnector(DatasourceConnector datasourceConnector) {
+         this.datasourceConnector = datasourceConnector;
+@@ -50,6 +56,6 @@ public class MinMaxCacheBuilder {
+         }
+         AbstractDataset dataset = datasourceConnector.initializeDataset(schema, id);
+         QueryExecutor queryExecutor = datasourceConnector.initializeQueryExecutor(dataset);
+-        return new MinMaxCache(queryExecutor, dataset, prefetchingFactor, aggFactor, dataReductionRatio);
++        return new MinMaxCache(queryExecutor, dataset, prefetchingFactor, aggFactor, dataReductionRatio, secondLevelCache);
+     }
+ }
+\ No newline at end of file
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/PrefetchManager.java b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/PrefetchManager.java
+index 2de6eac..ae36ac8 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/PrefetchManager.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/PrefetchManager.java
+@@ -92,6 +92,7 @@ public class PrefetchManager {
+         Map<Integer, List<TimeSeriesSpan>> missingTimeSeriesSpanPerMeasure =
+                 dataProcessor.getMissing(from, to, missingIntervalsPerMeasure, aggFactors, viewPort, queryMethod);
+         for(int measureWithMiss : missingTimeSeriesSpanPerMeasure.keySet()) {
++            cacheManager.prefetchedPoints += missingTimeSeriesSpanPerMeasure.get(measureWithMiss).stream().mapToLong(TimeSeriesSpan::getCount).sum();
+             cacheManager.addToCache(missingTimeSeriesSpanPerMeasure.get(measureWithMiss));
+         }
+         LOG.info("Inserted new time series spans into interval tree");
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/RawTimeSeriesSpan.java b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/RawTimeSeriesSpan.java
+index 718a64b..e8b18d7 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/cache/RawTimeSeriesSpan.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/cache/RawTimeSeriesSpan.java
+@@ -45,6 +45,20 @@ public class RawTimeSeriesSpan implements TimeSeriesSpan {
+         this.measure = measure;
+     }
+ 
++    // SEG2102: rebuild a span read from the shared L2 store
++    public static RawTimeSeriesSpan restore(long from, long to, int measure, long[] timestamps, double[] values) {
++        if (timestamps.length != values.length) throw new IllegalArgumentException("raw span arrays differ in length");
++        RawTimeSeriesSpan s = new RawTimeSeriesSpan(from, to, measure);
++        s.timestamps = timestamps;
++        s.values = values;
++        s.count = timestamps.length;
++        return s;
++    }
++
++    public long[] getTimestampsArray() { return timestamps; }
++
++    public double[] getValuesArray() { return values; }
++
+     /**
+      * @param dataPoints
+      */
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/util/QuerySequenceGenerator.java b/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/util/QuerySequenceGenerator.java
+index d7fc070..ca1ed8c 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/util/QuerySequenceGenerator.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/util/QuerySequenceGenerator.java
+@@ -34,6 +34,8 @@ public class QuerySequenceGenerator {
+     private UserOpType opType;
+     int seed = 42;
+ 
++    public void setSeed(int seed) { this.seed = seed; } // SEG2102: distinct sequences per simulated user
++
+     double RESIZE_FACTOR = 1.2;
+ 
+     public QuerySequenceGenerator(float minShift, float maxShift, float zoomFactor, AbstractDataset dataset) {

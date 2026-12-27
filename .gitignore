@@ -1,0 +1,21 @@
+# secrets and local services
+local.env
+influx-data/
+redis-data/
+# upstream code (no license; cloned by tools/setup_baseline.sh)
+baseline/
+# built jars contain the local InfluxDB config
+bin/
+# scratch
+results/smoke*/
+results/*.log
+logs.log
+paper/template/
+paper/refs_candidates.txt
+paper/refs2.txt
+paper/~$*
+__pycache__/
+# per-query chart data written by the upstream runner (large); timings are in results.csv
+results/final/e1/**/query_*/
+results/dbg/
+results/dev/

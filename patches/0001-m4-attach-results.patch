@@ -1,0 +1,12 @@
+diff --git a/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/Experiments.java b/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/Experiments.java
+index 3f6f8b5..6de0e0e 100644
+--- a/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/Experiments.java
++++ b/src/main/java/gr/imsi/athenarc/visual/middleware/experiments/Experiments.java
+@@ -352,6 +352,7 @@ public class Experiments<T> {
+             m4Data = queryExecutor.execute(dataSourceQuery, queryMethod);
+             stopwatch.stop();
+             time = stopwatch.elapsed(TimeUnit.NANOSECONDS) / Math.pow(10d, 9);
++            queryResults.setData(m4Data); // SEG2102 fix: upstream never attached M4 data, NPE in toMultipleCsv
+             if(run == 0) queryResults.toMultipleCsv(Paths.get(resultsPath, "query_" + i).toString());
+             csvWriter.addValue(table);
+             csvWriter.addValue(i);

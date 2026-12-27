@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Used for all measured runs: console logging of every query distorts latency. -->
+<Configuration status="error">
+  <Appenders><Console name="Console" target="SYSTEM_ERR"><PatternLayout pattern="%d{HH:mm:ss.SSS} %-5level %logger{1} - %msg%n"/></Console></Appenders>
+  <Loggers><Root level="warn"><AppenderRef ref="Console"/></Root></Loggers>
+</Configuration>

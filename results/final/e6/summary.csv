@@ -1,0 +1,16 @@
+label,mode,table,users,queries_per_user,prewarm,updates,invalidation,read_only_users,wall_ms,spans_written,spans_refused,spans_loaded,bytes_written,bytes_read,corrupt,redis_mem_delta_bytes
+e6-private-r1,shared,synthetic16m,8,50,0,0,interval,0,8180,770,0,0,13143700,0,0,13942936
+e6-readonly-r1,shared,synthetic16m,8,50,2,0,interval,8,8065,0,0,1847,0,14061654,0,2136632
+e6-nofix-r1,shared,synthetic16m,8,50,0,0,interval,0,8608,402,0,1503,23017580,75963214,0,23851504
+e6-readonly-r2,shared,synthetic16m,8,50,2,0,interval,8,8055,0,0,1266,0,16395572,0,2404800
+e6-nofix-r2,shared,synthetic16m,8,50,0,0,interval,0,8168,361,0,1555,24354234,85338198,0,25138496
+e6-private-r2,shared,synthetic16m,8,50,0,0,interval,0,8320,931,0,0,9713662,0,0,10500200
+e6-nofix-r3,shared,synthetic16m,8,50,0,0,interval,0,9936,430,0,1483,34564268,94385790,0,35540112
+e6-private-r3,shared,synthetic16m,8,50,0,0,interval,0,8427,880,0,0,12448560,0,0,13178224
+e6-readonly-r3,shared,synthetic16m,8,50,2,0,interval,8,7819,0,0,575,0,10181190,0,1465560
+e6-private-r4,shared,synthetic16m,8,50,0,0,interval,0,8197,842,0,0,11322884,0,0,12042200
+e6-readonly-r4,shared,synthetic16m,8,50,2,0,interval,8,7841,0,0,1394,0,14293788,0,2145448
+e6-nofix-r4,shared,synthetic16m,8,50,0,0,interval,0,8542,367,0,1789,24292062,98648610,0,25099056
+e6-readonly-r5,shared,synthetic16m,8,50,2,0,interval,8,8042,0,0,1725,0,23887370,0,3415960
+e6-nofix-r5,shared,synthetic16m,8,50,0,0,interval,0,8186,432,0,1603,31683936,114841070,0,32644720
+e6-private-r5,shared,synthetic16m,8,50,0,0,interval,0,8229,951,0,0,11282822,0,0,12180208
