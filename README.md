@@ -27,11 +27,17 @@ does **not** contain its code. `tools/setup_baseline.sh` clones it and applies o
 | `patches/0002-shared-l2-hooks.patch` | Hooks in the upstream cache manager that call the L2 tier, span restore/export helpers, the gap fix (`-Dmmc.gapRawFix`, set by the benchmark's `gapFix` argument) and a prefetch counter |
 | `tools/` | Baseline setup, synthetic data generator, Redis ACL setup, quiet logging config, Crossref reference checker |
 | `experiments/run_all.sh` | The full experiment suite (E1-E6) |
+| `notebooks/reproduce_results.ipynb` | Recomputes Tables IV to VIII and Figs. 2 to 5 from the raw CSVs and checks them against `summary.json`. Needs no database |
 | `experiments/analyze.py` | Aggregates `results/final` into `summary.json` and draws the paper figures |
 | `results/final/` | Raw per-query CSVs and summaries from the runs reported in the paper |
 | `results/security/checks.csv` | Output of the security and integrity test matrix |
 | `results/equivalence/` | Single-user check: the shared design returns the same result hashes and fetches the same number of points as the per-user cache on 300 queries |
 | `paper/figures/` | Figures used in the paper |
+
+## Checking the results without a database
+
+`pip install notebook pandas scipy matplotlib`, open `notebooks/reproduce_results.ipynb` and choose **Run All**. It reads the
+raw CSVs in `results/`. It does not rerun the experiments; the steps below do.
 
 ## Reproducing
 

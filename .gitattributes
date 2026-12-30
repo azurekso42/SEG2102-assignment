@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# git apply and bash fail on CRLF, which a Windows checkout would add
+*.patch text eol=lf
+*.sh text eol=lf
